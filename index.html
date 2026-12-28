@@ -254,7 +254,7 @@ let tab='rel',date=today(),cur,profLoaded=false;
 let MSG={team:[],ann:[],dm:[]},chatSub='team',chatPeer='',SEEN=ld('mp_seen',{});
 let dirty=false,ROLE=null,USER=null,ROLES={},PROF={},cloudPending=false,unsubRole=null,unsubSync=[];
 const RL={admin:'Administrateur',saisie:'Saisie',lecture:'Consultation',chef:'Chef'};
-const RO=()=>ROLE==='lecture'||ROLE==='chef';
+const RO=()=>ROLE==='lecture'||ROLE==='chef'||(ROLE==='saisie'&&date!==today());
 const canW=()=>ROLE==='admin'||ROLE==='saisie';
 const OPEN={};let sumOpen=false;
 
@@ -411,7 +411,7 @@ function vGroup(g,i){
  return `<details class="sec sub" data-sec="g${g.n}"${isOpen('g'+g.n,false)}><summary><span class="num">${g.n}</span><span class="t"><b>Groupe motopompe N°${g.n}</b><small data-st="g${g.n}"></small></span><span class="chip" data-chip="g${g.n}"></span><span class="chev">${IC.chev}</span></summary><div class="body" data-body="g${g.n}">${b}</div></details>`;
 }
 function vRel(){
- let h=RO()?'<div class="card" style="border-left:5px solid var(--acc)"><b>Consultation</b><br><span class="hint">Vous consultez ce relevé en lecture seule. Le chat reste disponible.</span></div>':'';
+ let h=RO()?(ROLE==='saisie'?'<div class="card" style="border-left:5px solid var(--acc)"><b>Relevé d\'un autre jour</b><br><span class="hint">Vous pouvez remplir uniquement le relevé d\'aujourd\'hui. Seul l\'administrateur modifie les relevés antérieurs.</span></div>':'<div class="card" style="border-left:5px solid var(--acc)"><b>Consultation</b><br><span class="hint">Vous consultez ce relevé en lecture seule. Le chat reste disponible.</span></div>'):'';
  h+=sec('groups','#0b5ea8','gear','Groupes motopompes 6,6 kV','8 groupes · cellule · condensateur · bourrage',cur.groups.map(vGroup).join(''),'g1,g2,g3,g4,g5,g6,g7,g8',true);
  const sub=cur.subm.items.map((x,i)=>`<div class="eq"><h4>Pompe submersible vide cave — Salle ${x.n}</h4>${tg3('subm.items.'+i+'.etat','Fonctionnement',O_SUBM,x.etat,1)}${tg('vide.'+i+'.capteurs','Capteurs (flotteurs)',GD,cur.vide[i].capteurs)}${inpT('vide.'+i+'.note','Observation',cur.vide[i].note)}</div>`).join('')+
   `<div class="grp">Fosse</div>${tg3('subm.fosse','Niveau d\'eau dans la fosse',O_FOSSE,cur.subm.fosse)}${inpT('subm.note','Observation sur la fosse',cur.subm.note)}${allGood('subm')}`;
@@ -501,16 +501,18 @@ function vHis(){
  let h=`<h2 class="pg">Historique des relevés</h2><div class="card"><button class="btn s" data-act="allxls" style="margin:0">Exporter tout l'historique (Excel)</button></div>`;
  if(!ks.length)return h+'<p class="hint" style="margin:8px 6px">Aucun relevé enregistré pour le moment.</p>';
  ks.forEach(k=>{const r=R[k],n=alerts(r).length,o=sumKeys(stats(r),ALLK),pct=o.t?Math.round(100*o.f/o.t):0;
-  h+=`<div class="card hist"><div><b>${fmtD(k)}</b><br><span class="badge${n?' bad':''}">${n?n+' alerte(s)':'RAS'}</span><span class="badge n">${pct} % complet</span></div><div><button data-act="open" data-d="${k}">Ouvrir</button> <button class="r" data-act="del" data-d="${k}">Suppr.</button></div></div>`});
+  h+=`<div class="card hist"><div><b>${fmtD(k)}</b><br><span class="badge${n?' bad':''}">${n?n+' alerte(s)':'RAS'}</span><span class="badge n">${pct} % complet</span></div><div><button data-act="open" data-d="${k}">Ouvrir</button> ${ROLE==='admin'?`<button class="r" data-act="del" data-d="${k}">Suppr.</button>`:''}</div></div>`});
  return h;
 }
-function sIn(k,label,unit,t){return `<label class="f${t?' t':''}"><span>${label}</span><input ${t?'type="text"':'inputmode="decimal"'} data-set="${k}" value="${esc(S[k])}"><em>${unit||''}</em></label>`}
+const canSet=k=>ROLE==='admin'||(k==='operator'&&!RO());
+function sIn(k,label,unit,t){return `<label class="f${t?' t':''}"><span>${label}</span><input ${t?'type="text"':'inputmode="decimal"'} data-set="${k}" value="${esc(S[k])}"${canSet(k)?'':' disabled'}><em>${unit||''}</em></label>`}
 function vSet0(){
  const cm=[1,2,3,4,5,6,7,8].map(n=>sIn('cMin'+n,'Groupe '+n+(n===6?' (en maintenance)':''),'A')).join('');
- return `<div class="card"><h3>Station</h3>${sIn('site','Nom de la station','',1)}${sIn('operator','Votre nom (par défaut)','',1)}</div>
+ const note=ROLE==='admin'?'':'<div class="card" style="border-left:5px solid var(--acc)"><b>Valeurs de référence</b><br><span class="hint">Les seuils d\'alerte sont réglés par l\'administrateur. Vous les consultez ici, sans pouvoir les modifier.</span></div>';
+ return note+`<div class="card"><h3>Station</h3>${sIn('site','Nom de la station','',1)}${sIn('operator','Votre nom (par défaut)','',1)}</div>
  <div class="card"><h3>Seuils d'alerte</h3><div class="row2">${sIn('pMin','Pression mini','bar')}${sIn('pMax','Pression maxi','bar')}</div><div class="row2">${sIn('iNom','Courant nominal moteur','A')}${sIn('iTol','Tolérance courant','%')}</div>${sIn('cDes','Déséquilibre maxi des phases du condensateur','%')}</div>
  <div class="card"><h3>Courant minimum du condensateur</h3><p class="hint" style="margin-top:0">Chaque groupe a son minimum : en dessous, le condensateur est en défaut. Laissez vide si non défini.</p><div class="row2">${cm}</div></div>
- <div class="card adm"><h3>Sauvegarde</h3><button class="btn s" data-act="backup">Sauvegarder mes données</button><label class="btn s" style="margin:0">Restaurer une sauvegarde<input type="file" accept=".json" id="restore" hidden></label></div>`;
+${ROLE==='admin'?` <div class="card adm"><h3>Sauvegarde</h3><button class="btn s" data-act="backup">Sauvegarder mes données</button><label class="btn s" style="margin:0">Restaurer une sauvegarde<input type="file" accept=".json" id="restore" hidden></label></div>`:''}`;
 }
 const meEm=()=>USER?USER.email.toLowerCase():'';
 const nameOf=em=>(PROF[em]&&PROF[em].nom)||String(em||'').split('@')[0];
@@ -624,7 +626,7 @@ function nav(){
 function render(){
  const y=window.scrollY;
  $('#date').value=date;$('#siteName').textContent=S.site;
- nav();
+ nav();document.body.classList.toggle('ro',RO());
  $('#app').innerHTML=({rel:vRel,rap:vRap,his:vHis,gui:vGuidePage,set:vSet,acc:vAccPage,cha:vChat})[tab]();
  const showSum=(tab==='rel'||tab==='rap');
  $('#summary').style.display=showSum?'block':'none';
@@ -666,7 +668,7 @@ function queueSave(d){if(!FB||!canW())return;pend.add(d);clearTimeout(saveT);sav
 function flush(){clearTimeout(saveT);if(!FB||!canW())return;
  pend.forEach(d=>{const r=R[d];if(!r)return;FB.setDoc(FB.doc(db,'releves',d),JSON.parse(JSON.stringify(r))).catch(e=>console.warn('save',e))});pend.clear()}
 function cloudDel(d){if(FB&&canW())FB.deleteDoc(FB.doc(db,'releves',d)).catch(e=>console.warn(e))}
-function saveConfig(){if(!FB||!canW())return;clearTimeout(cfgT);cfgT=setTimeout(()=>{const c={};CFGK.forEach(k=>c[k]=S[k]);FB.setDoc(FB.doc(db,'config','main'),c).catch(e=>console.warn(e))},800)}
+function saveConfig(){if(!FB||ROLE!=='admin')return;clearTimeout(cfgT);cfgT=setTimeout(()=>{const c={};CFGK.forEach(k=>c[k]=S[k]);FB.setDoc(FB.doc(db,'config','main'),c).catch(e=>console.warn(e))},800)}
 function setDate(d){flush();date=d||today();cur=R[date]||blank(date);dirty=false;render()}
 addEventListener('pagehide',flush);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
@@ -680,7 +682,7 @@ function startSync(){
   cloudPending=snap.metadata.hasPendingWrites;
   if(first&&!snap.metadata.fromCache){first=false;
    const ids=new Set(snap.docs.map(d=>d.id));
-   if(canW())Object.keys(R).forEach(k=>{if(!ids.has(k))queueSave(k)});
+   if(ROLE==='admin')Object.keys(R).forEach(k=>{if(!ids.has(k))queueSave(k)});
   }
   let ch=false;
   snap.docChanges().forEach(c=>{
@@ -781,7 +783,7 @@ document.addEventListener('click',e=>{
  else if(k==='dtoday'){setDate(today())}
  else if(k==='allgood'){if(RO())return;const box=document.querySelector('[data-body="'+a.dataset.t+'"]');
   if(box)box.querySelectorAll('.seg:not([data-noall])').forEach(sg=>{if(!sg.querySelector('.on')){const g=sg.querySelector('button.ok');if(g)g.click()}})}
- else if(k==='del'){if(RO())return;if(confirm('Supprimer le relevé du '+fmtD(a.dataset.d)+' ?')){const d=a.dataset.d;delete R[d];sv('mp_rep',R);cloudDel(d);if(cur.date===d){cur=blank(date);dirty=false}render()}}
+ else if(k==='del'){if(ROLE!=='admin')return;if(confirm('Supprimer le relevé du '+fmtD(a.dataset.d)+' ?')){const d=a.dataset.d;delete R[d];sv('mp_rep',R);cloudDel(d);if(cur.date===d){cur=blank(date);dirty=false}render()}}
  else if(k==='backup'){dl('sauvegarde_releves_'+today()+'.json','application/json',JSON.stringify({S,R}))}
  else if(k==='logout'){if(FB)FB.signOut(auth)}
  else if(k==='saveNom'){const em=USER.email.toLowerCase();saveProf(em,{nom:($('#accNom').value||'').trim().slice(0,40)}).then(()=>{render();setMsg('accMsg1','Nom enregistré.',1)}).catch(x=>setMsg('accMsg1','Erreur : '+(x.code||x.message),0))}
@@ -819,7 +821,7 @@ document.addEventListener('toggle',e=>{const d=e.target;if(!d||!d.dataset)return
 document.addEventListener('input',e=>{
  const i=e.target;
  if(i.dataset.in){if(RO())return;setP(i.dataset.in,i.value);persist();live()}
- else if(i.dataset.set){if(RO())return;const k=i.dataset.set;
+ else if(i.dataset.set){const k=i.dataset.set;if(!canSet(k))return;
   if(k.startsWith('cMin')){const v=num(i.value);S[k]=isNaN(v)?'':v}
   else S[k]=(typeof DEF[k]==='number')?(isNaN(num(i.value))?DEF[k]:num(i.value)):i.value;
   sv('mp_set',S);if(k!=='operator')saveConfig()}
@@ -834,7 +836,7 @@ document.addEventListener('change',e=>{
  if(e.target.id==='date'){setDate(e.target.value)}
  if(e.target.dataset&&e.target.dataset.role&&ROLE==='admin'){FB.setDoc(FB.doc(db,'roles',e.target.dataset.role),{role:e.target.value}).catch(x=>alert('Erreur : '+x.code))}
  if(e.target.id==='restore'){
-  if(RO())return;
+  if(ROLE!=='admin')return;
   const f=e.target.files[0];if(!f)return;
   const rd=new FileReader();
   rd.onload=()=>{try{const d=JSON.parse(rd.result);
